@@ -53,7 +53,6 @@
       "space": null,
       "space space": "file_finder::Toggle",
       "space ,": "tab_switcher::Toggle",
-      "space /": "pane::DeploySearch",
       "space -": "pane::SplitDown",
       "space |": "pane::SplitRight",
       "space `": "pane::AlternateFile",
@@ -69,19 +68,12 @@
       "space c y": "workspace::CopyRelativePath",
       "space f b": "tab_switcher::Toggle",
       "space f f": "file_finder::Toggle",
-      "space f shift-f": "file_finder::Toggle",
       "space f n": "workspace::NewFile",
       "space f p": "projects::OpenRecent",
-      "space f r": "file_finder::Toggle",
       "space f t": "terminal_panel::Toggle",
       "space g g": ["task::Spawn", { "task_name": "lazygit", "reveal_target": "center" }],
-      "space g b": "editor::BlameHover",
       "space g shift-b": "editor::OpenPermalinkToLine",
-      "space g d": "git::Diff",
-      "space g shift-d": "git::BranchDiff",
       "space g j": "git::OpenFileAtHead",
-      "space g l": "git_graph::Open",
-      "space g s": "git_panel::ToggleFocus",
       "space g shift-y": "editor::CopyPermalinkToLine",
       "space g h s": "git::ToggleStaged",
       "space g h shift-s": "git::StageFile",
@@ -91,13 +83,10 @@
       "space g h shift-b": "git::Blame",
       "space s d": "diagnostics::Deploy",
       "space s shift-d": "diagnostics::DeployCurrentFile",
-      "space s g": "pane::DeploySearch",
-      "space s k": "zed::OpenKeymap",
       "space s r": ["pane::DeploySearch", { "replace_enabled": true }],
       "space s s": "outline::Toggle",
       "space s shift-s": "project_symbols::Toggle",
       "space s shift-c": "command_palette::Toggle",
-      "space s w": "pane::DeploySearch",
       "space u d": "editor::ToggleDiagnostics",
       "space u g": "editor::ToggleIndentGuides",
       "space u h": "editor::ToggleInlayHints",
@@ -179,6 +168,22 @@
     "context": "Editor && mode == full",
     "unbind": {
       "cmd-shift-n": "file_finder::Toggle"
+    }
+  },
+  {
+    "context": "(vim_mode == normal || vim_mode == visual || vim_mode == helix_normal || vim_mode == helix_select) && !menu && !Zedr",
+    "bindings": {
+      "space /": "pane::DeploySearch",
+      "space f shift-f": "file_finder::Toggle",
+      "space f r": "file_finder::Toggle",
+      "space g b": "editor::BlameHover",
+      "space g d": "git::Diff",
+      "space g shift-d": "git::BranchDiff",
+      "space g l": "git_graph::Open",
+      "space g s": "git_panel::ToggleFocus",
+      "space s g": "pane::DeploySearch",
+      "space s k": "zed::OpenKeymap",
+      "space s w": "pane::DeploySearch"
     }
   }
 ]
