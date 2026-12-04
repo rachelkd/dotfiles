@@ -7,7 +7,7 @@
 #
 # Written for bash 3.2 (stock macOS): no associative arrays.
 
-# __icon_map as a function, so mapping an app name costs no process.
+# Map app names in-process on each workspace change.
 source "$CONFIG_DIR/helpers/icon_map.sh"
 
 FOCUSED_CACHE="${TMPDIR:-/tmp}/sketchybar_focused_workspace"
@@ -48,7 +48,7 @@ reconcile_spaces() {
 
         icons=""
         while IFS=$'\t' read -r w app; do
-            [ "$w" = "$ws" ] && { __icon_map "$app"; icons="$icons$icon_result  "; }
+            [ "$w" = "$ws" ] && { app_icon "$app"; icons="$icons$icon_result  "; }
         done <<< "$windows"
 
         display=1 text="$BACKGROUND"
