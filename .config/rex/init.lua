@@ -211,3 +211,5 @@ rex.action({
 for i = 1, 9 do
 	rex.bind(p .. "e>" .. i, "kenv", { n = i })
 end
+
+rex.set("resume.trust.claude.flags.--append-system-prompt-file", { "keep", values = 1 })
