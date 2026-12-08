@@ -65,6 +65,8 @@ static NSArray* g_list; // the on-screen windows at the last check, front to bac
 static dispatch_source_t g_sketchybar;
 static dispatch_source_t g_timer;
 static bool g_covered; // a window fills a display
+static bool g_paused;  // the displays are changing, so take no screenshots
+static bool g_restart; // the displays changed, so restart once no screenshot is running
 
 // These windows stay one level below the bar, so the bar items show. The bar is above
 // normal windows, so it covers their shadows. When a window fills a display, the bar
@@ -94,12 +96,23 @@ static void update_dark(void) {
 }
 
 static void restart(void) {
-    // execv keeps the blocked signals of this thread. Callback threads block all of
-    // them, and then the new process ignores SIGTERM from killall.
+    // execv keeps the blocked signals of this thread. Unblock them all, or the new
+    // process can ignore SIGTERM from killall.
     sigset_t none;
     sigemptyset(&none);
     pthread_sigmask(SIG_SETMASK, &none, NULL);
     execv(g_argv[0], g_argv);
+}
+
+// A screenshot that is running when the displays change can stall in replayd. If this
+// process restarts and leaves it behind, replayd never ends it: macOS keeps the display
+// marked as shared, and hides notifications, until replayd restarts. So restart only
+// once every screenshot has returned.
+static void restart_when_idle(void) {
+    if (!g_restart) return;
+    for (Display* d in g_displays)
+        if (d->capturing) return;
+    restart();
 }
 
 static size_t column(Display* d, double x) {
@@ -250,6 +263,11 @@ static void compute(Display* d) {
 // the bar bottom alone, which gives its corners. Translucent windows need both: alone,
 // they do not show the blur behind them.
 static void capture(Display* d) {
+    if (g_paused) {
+        d->capturing = false;
+        restart_when_idle();
+        return;
+    }
     size_t width = d->width, rows = d->rows;
     NSArray* filters = d.filters, * numbers = d.filtered;
     __block NSData* row = nil;
@@ -291,6 +309,7 @@ static void capture(Display* d) {
     }];
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
         d->capturing = false;
+        restart_when_idle();
         bool changed = false;
         if (row && memcmp(row.bytes, d->row, width * 4)) {
             memcpy(d->row, row.bytes, width * 4);
@@ -337,12 +356,15 @@ static void screenshot(Display* d) {
             [filters addObject:[[SCContentFilter alloc] initWithDisplay:display includingWindows:@[windows[number]]]];
             [filtered addObject:number];
         }
-        d.screen = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:skip];
-        d.filters = filters;
-        d.filtered = filtered;
-        capture(d);
-        // A new window can be missing from the list, so list again next time.
-        if (filtered.count < d.touching.count) d.screen = nil;
+        SCContentFilter* screen = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:skip];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            d.screen = screen;
+            d.filters = filters;
+            d.filtered = filtered;
+            capture(d);
+            // A new window can be missing from the list, so list again next time.
+            if (filtered.count < d.touching.count) d.screen = nil;
+        });
     }];
 }
 
@@ -351,6 +373,7 @@ static void screenshot(Display* d) {
 // the bar, like the recording indicator that each screenshot shows, do not count.
 // compute uses the same window list.
 static void tick(void) {
+    if (g_paused) return;
     static int ticks;
     bool periodic = ++ticks % 20 == 0;
     g_list = CFBridgingRelease(CGWindowListCopyWindowInfo(
@@ -387,8 +410,15 @@ static void tick(void) {
     }
 }
 
+// Called before and after each display changes. The screenshot state belongs to the
+// main queue.
 static void display_changed(CGDirectDisplayID display, CGDisplayChangeSummaryFlags flags, void* info) {
-    if (!(flags & kCGDisplayBeginConfigurationFlag)) restart();
+    bool changed = !(flags & kCGDisplayBeginConfigurationFlag);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_paused = true;
+        g_restart |= changed;
+        restart_when_idle();
+    });
 }
 
 static Display* add_display(CGDirectDisplayID display_id) {
