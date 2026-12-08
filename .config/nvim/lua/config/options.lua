@@ -42,3 +42,19 @@ vim.filetype.add({
     ddl = "sql",
   },
 })
+
+-- Rex's shell integration (~/.config/rex/shell.zsh) sets REX_RESTORED when it reruns nvim after a
+-- server restart: reopen this directory's session. A directory argument has opened the explorer
+-- by then, and the session wouldn't close it.
+if vim.env.REX_RESTORED then
+  vim.env.REX_RESTORED = nil
+  vim.api.nvim_create_autocmd("VimEnter", {
+    nested = true,
+    callback = function()
+      for _, explorer in ipairs(Snacks.picker.get({ source = "explorer" })) do
+        explorer:close()
+      end
+      require("persistence").load()
+    end,
+  })
+end
