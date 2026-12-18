@@ -7,9 +7,10 @@
 
 #include "../sketchybar.h"
 
-// Sample this far below the bar, in points. This skips the light rim and the borders that
-// some apps draw on their top edge, for example the 2pt border of Rex.
-#define SAMPLE_DEPTH 3
+// Sample the screen at these depths below the bar, in points, and color each column with
+// their median, so a thin line at one depth does not show in the bar: for example the
+// 2pt border of Rex, or the outline of the Dia sidebar. Deepest last.
+static const CGFloat SAMPLE_DEPTHS[3] = {1.5, 3, 4.5};
 // Depth below the bar that corner gaps can reach, in points.
 #define CORNER_DEPTH 32
 
@@ -22,7 +23,7 @@
     size_t width;   // in pixels, one column per pixel
     size_t rows;    // CORNER_DEPTH in pixels
     CGColorSpaceRef space; // the display color space; draw in it so colors do not shift
-    uint32_t* row;    // screen colors SAMPLE_DEPTH below the bar, BGRA
+    uint32_t* row;    // screen colors below the bar, the median of SAMPLE_DEPTHS, BGRA
     uint32_t* colors; // bar columns, BGRA, 0 is transparent
     bool capturing;   // a screenshot is in progress
     bool changing;    // the last screenshot found a change
@@ -117,6 +118,18 @@ static void restart_when_idle(void) {
 
 static size_t column(Display* d, double x) {
     return fmin(fmax((x - CGRectGetMinX(d->bounds)) * d->scale, 0), d->width);
+}
+
+static double luma(uint32_t c) {
+    return 0.2126 * (c >> 16 & 0xff) + 0.7152 * (c >> 8 & 0xff) + 0.0722 * (c & 0xff);
+}
+
+// The middle one of three colors, by luma.
+static uint32_t median(uint32_t a, uint32_t b, uint32_t c) {
+    double la = luma(a), lb = luma(b), lc = luma(c);
+    if ((lb - la) * (lc - lb) >= 0) return b;
+    if ((la - lb) * (lc - la) >= 0) return a;
+    return c;
 }
 
 // Sets the bar colors from the last screenshots and draws the bar.
@@ -241,15 +254,14 @@ static void compute(Display* d) {
 
     // The bar is dark if its mean luma behind the left items is below mid-gray. A
     // transparent column counts as light, so items over the wallpaper stay dark.
-    double luma = 0;
+    double sum = 0;
     size_t n = 0;
     for (size_t x = 0; x < width; x++) {
         if (!items[x]) continue;
-        uint32_t c = colors[x] ? colors[x] : 0xffffffff;
-        luma += 0.2126 * (c >> 16 & 0xff) + 0.7152 * (c >> 8 & 0xff) + 0.0722 * (c & 0xff);
+        sum += luma(colors[x] ? colors[x] : 0xffffffff);
         n++;
     }
-    if (n && (luma < 128 * n) != d->dark) {
+    if (n && (sum < 128 * n) != d->dark) {
         d->dark = !d->dark;
         update_dark();
     }
@@ -268,7 +280,7 @@ static void capture(Display* d) {
         restart_when_idle();
         return;
     }
-    size_t width = d->width, rows = d->rows;
+    size_t width = d->width, rows = d->rows, height = d.row_config.height;
     NSArray* filters = d.filters, * numbers = d.filtered;
     __block NSData* row = nil;
     NSMutableArray* shapes = [NSMutableArray new];
@@ -278,10 +290,16 @@ static void capture(Display* d) {
     [SCScreenshotManager captureSampleBufferWithFilter:d.screen configuration:d.row_config
                                      completionHandler:^(CMSampleBufferRef sample, NSError* error) {
         CVPixelBufferRef buffer = sample ? CMSampleBufferGetImageBuffer(sample) : NULL;
-        if (buffer && CVPixelBufferGetWidth(buffer) >= width && CVPixelBufferGetHeight(buffer) >= 3) {
+        if (buffer && CVPixelBufferGetWidth(buffer) >= width && CVPixelBufferGetHeight(buffer) >= height) {
             CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
             const uint8_t* base = CVPixelBufferGetBaseAddress(buffer);
-            row = [NSData dataWithBytes:base + CVPixelBufferGetBytesPerRow(buffer) length:width * 4];
+            size_t stride = CVPixelBufferGetBytesPerRow(buffer);
+            const uint32_t* samples[3];
+            for (int i = 0; i < 3; i++) samples[i] = (const uint32_t*)(base + (size_t)(SAMPLE_DEPTHS[i] * d->scale) * stride);
+            NSMutableData* medians = [NSMutableData dataWithLength:width * 4];
+            uint32_t* m = medians.mutableBytes;
+            for (size_t x = 0; x < width; x++) m[x] = median(samples[0][x], samples[1][x], samples[2][x]);
+            row = medians;
             CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
         }
         dispatch_group_leave(group);
@@ -466,12 +484,13 @@ static Display* add_display(CGDirectDisplayID display_id) {
     d.window.contentView = view;
     [d.window orderFrontRegardless];
 
-    // Capture three rows and read the middle one. The outer rows can mix with the
-    // transparent pixels outside the capture.
+    // Capture from the bar bottom to one row past the deepest sample, and read rows inside
+    // the capture. Its outer rows can mix with the transparent pixels outside it.
+    size_t height = SAMPLE_DEPTHS[2] * d->scale + 2;
     d.row_config = [SCStreamConfiguration new];
-    d.row_config.sourceRect = CGRectMake(0, g_bar_height + SAMPLE_DEPTH - 1 / d->scale, CGRectGetWidth(d->bounds), 3 / d->scale);
+    d.row_config.sourceRect = CGRectMake(0, g_bar_height, CGRectGetWidth(d->bounds), height / d->scale);
     d.row_config.width = d->width;
-    d.row_config.height = 3;
+    d.row_config.height = height;
     d.row_config.pixelFormat = kCVPixelFormatType_32BGRA;
     d.row_config.showsCursor = NO;
     // Leave out shadows and the wallpaper, so the alpha is the window alone.
